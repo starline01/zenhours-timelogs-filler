@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Zenhours DTR Filler
 // @namespace    starlinesecuritygroup.com
-// @version      1.17.0
+// @version      1.18.0
 // @description  Paste or upload a DTR and auto-fill the Zenhours timelogs table, saving each row as it goes.
 // @author       Starline Security Group
 // @match        *://*.zenoras.com/*
@@ -1487,7 +1487,8 @@
      * Time-only cells are Dates too (Excel puts them on 1899-12-31), so only
      * years that look like real dates are counted.
      */
-    function findDateColumnByContent(ws, headerRow, rng) {
+    function findDateColumnByContent(ws, headerRow, rng, minHits) {
+        const need = minHits || 3;
         let best = null;
         for (let c = rng.s.c; c <= rng.e.c; c++) {
             let hits = 0;
@@ -1497,7 +1498,7 @@
                 const year = +iso.slice(0, 4);
                 if (year >= 2000 && year <= 2100) hits++;
             }
-            if (hits >= 3 && (!best || hits > best.hits)) best = { c, hits };
+            if (hits >= need && (!best || hits > best.hits)) best = { c, hits };
         }
         return best ? best.c : null;
     }
@@ -1583,13 +1584,37 @@
         }
         const clean = (x) => norm(x).replace(/^[.:,\-\s]+/, '').replace(RANK_PREFIX, '');
         const out = [];
+        out.notes = [];        // things worth saying about the sheet, not the rows
 
         anchors.forEach((hr, bi) => {
             const map = {};
+            const punches = [];                      // punch columns, left to right
             for (let c = rng.s.c; c <= rng.e.c; c++) {
                 const v = cellAt(ws, hr, c);
-                if (typeof v === 'string' && STACK_HEADERS[upper(v)]) map[STACK_HEADERS[upper(v)]] = c;
+                if (typeof v !== 'string') continue;
+                const key = STACK_HEADERS[upper(v)];
+                if (!key) continue;
+                if (COLUMNS.indexOf(key) >= 0) punches.push({ c, key });
+                else if (map[key] == null) map[key] = c;        // date / schedule / hours
             }
+
+            // Some sheets print both breaks as a repeated "BREAK OUT" /
+            // "BREAK IN" pair, so four columns carry two names. Reading those
+            // by name collapses each pair onto one column and the lunch
+            // punches vanish. When a punch name repeats, take the columns in
+            // the order the sheet prints them, as the biometric exports do.
+            const names = punches.map((p) => p.key);
+            const seq = new Set(names).size === names.length ? null : PUNCH_SEQUENCE[punches.length / 2];
+            if (seq && seq.length === punches.length) {
+                seq.forEach((col, i) => { map[col] = punches[i].c; });
+            } else {
+                punches.forEach((p) => { if (map[p.key] == null) map[p.key] = p.c; });
+            }
+
+            // The date column is not always labelled: a sheet per guard often
+            // spends that header cell on "POSITION: ..." instead. The dates
+            // are still there, so find the column by what is in it.
+            if (map.date == null) map.date = findDateColumnByContent(ws, hr, rng, 1);
             if (map.date == null) return;
 
             // Name and Access ID sit in the few rows above the header.
@@ -1636,7 +1661,30 @@
                     }
                 }
             }
-            if (!guard && sheetName && !/^sheet\d*$/i.test(String(sheetName).trim())) guard = clean(sheetName);
+            // On a sheet-per-guard the NAME line comes after the header row.
+            // Only a cell carrying the label is read, so a day of data below
+            // can never be mistaken for a name.
+            let below = '';
+            for (let dn = 1; dn <= 2 && hr + dn <= rng.e.r && !below; dn++) {
+                for (let c = rng.s.c; c <= rng.e.c; c++) {
+                    const v = cellAt(ws, hr + dn, c);
+                    if (typeof v !== 'string') continue;
+                    const m = v.match(NAME_LABEL);
+                    if (m && /[A-Za-z]{2}/.test(m[2] || '')) { below = clean(m[2]); break; }
+                }
+            }
+            const tab = sheetName && !/^sheet\d*$/i.test(String(sheetName).trim()) ? clean(sheetName) : '';
+
+            // The tab wins when the two disagree. That NAME cell is copied with
+            // the template and is the one people forget to change; trusting it
+            // files one guard's days under a colleague who has days of their
+            // own, and the two sets merge with nothing to show for it. The
+            // clash is reported either way, because one of the two is wrong.
+            if (!guard) guard = tab || below;
+            if (tab && below && normKey(tab) !== normKey(below)) {
+                out.notes.push(`Sheet "${sheetName}" is headed "NAME: ${below}" — the two disagree, `
+                    + `so the sheet name was used. Check which guard these days belong to.`);
+            }
 
             const end = bi + 1 < anchors.length ? anchors[bi + 1] : rng.e.r + 1;
             for (let r = hr + 1; r < end; r++) {
@@ -2145,7 +2193,7 @@
         else if (format === 'stacked') rows = parseStackedBlocks(ws, sheetName);
         else if (format === 'daynumber') rows = parseDayNumberBlocks(ws, fallbackYear);
         else if (format === 'positional') rows = parsePositional(ws);
-        return { format, rows, sawSchedule };
+        return { format, rows, sawSchedule, notes: rows.notes || [] };
     }
 
     const FORMAT_LABELS = {
@@ -2266,6 +2314,7 @@
             formats.push(`${sheetName}: ${FORMAT_LABELS[parsed.format]}`
                 + (ctx.store ? ` — ${ctx.store}` : '')
                 + (ctx.period ? ` — ${ctx.period}` : ''));
+            (parsed.notes || []).forEach((n) => warnings.push(n));
             if (parsed.sawSchedule) {
                 warnings.push(`Sheet "${sheetName}" also holds a planned schedule above the time logs — only the actual punches were read`);
             }

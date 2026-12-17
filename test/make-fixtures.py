@@ -87,6 +87,7 @@ def _main():
     print('wrote', stacked_with_schedule(os.path.join(HERE, 'fixtures', 'stacked-with-schedule.xlsx')))
     print('wrote', roster_matrix(os.path.join(HERE, 'fixtures', 'roster-matrix.xlsx')))
     print('wrote', bare_id_blocks(os.path.join(HERE, 'fixtures', 'bare-id-blocks.xlsx')))
+    print('wrote', per_guard_sheets(os.path.join(HERE, 'fixtures', 'per-guard-sheets.xlsx')))
 
 
 def roster_matrix(path):
@@ -205,6 +206,56 @@ def bare_id_blocks(path):
     wb.save(path)
     return path
 
+
+def per_guard_sheets(path):
+    """One sheet per guard, the sheet's own tab naming them.
+
+    Shape of "ZenHours <store> DEC 1-15": a sheet per guard, where the date
+    column carries no header at all - that cell spends itself on
+    "POSITION: ..." - the NAME line sits BELOW the header row instead of above
+    it, and both breaks are printed as a repeated BREAK OUT / BREAK IN pair, so
+    four columns answer to two names. The third sheet is headed with a
+    colleague's name, the copy-paste slip the real file had.
+    """
+    from datetime import datetime, time
+
+    wb = Workbook()
+    HEAD = ['TIME IN ', 'BREAK OUT', 'BREAK IN  ', 'BREAK OUT ', 'BREAK IN ', 'TIME OUT']
+
+    sheets = [
+        # (tab name, NAME: line, position, rows keyed by day)
+        ('ALPHA, GUARD ONE', 'ALPHA, GUARD ONE', 'LEADMAN', [
+            (1, time(13, 3), None, None, None, None, time(23, 0)),
+            (2, None, None, None, None, None, None),              # rest day
+            (3, time(20, 30), None, None, None, None, time(6, 2)),  # over midnight
+        ]),
+        # Every break column filled: reading these by name would collapse each
+        # pair onto one column and lose the lunch punches.
+        ('BRAVO, GUARD TWO', 'BRAVO, GUARD TWO', 'HOUSEKEEPING', [
+            (1, time(9, 20), time(12, 15), time(12, 45), time(17, 20), time(17, 50), time(21, 30)),
+        ]),
+        # The NAME line names somebody else entirely.
+        ('CHARLIE, GUARD THREE', 'DELTA, GUARD FOUR', 'GARDENER', [
+            (1, time(5, 46), None, None, None, None, time(15, 1)),
+        ]),
+    ]
+
+    for i, (tab, named, position, rows) in enumerate(sheets):
+        ws = wb.active if i == 0 else wb.create_sheet()
+        ws.title = tab
+        ws['A3'] = 'TEST MALL RP BRANCH DECEMBER 1-15, 2026'
+        ws['A5'] = 'POSITION: ' + position          # where a DATE header would go
+        for c, h in enumerate(HEAD):
+            ws.cell(row=5, column=2 + c, value=h)
+        ws['A6'] = 'NAME: ' + named                 # below the header, not above
+        for r, (day, *punches) in enumerate(rows):
+            ws.cell(row=8 + r, column=1, value=datetime(2026, 12, day))
+            for c, v in enumerate(punches):
+                if v is not None:
+                    ws.cell(row=8 + r, column=2 + c, value=v)
+
+    wb.save(path)
+    return path
 
 if __name__ == '__main__':
     _main()

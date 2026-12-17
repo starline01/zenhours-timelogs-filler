@@ -257,7 +257,7 @@ Every sheet is classified before it's read, and the panel logs what it decided
 |---|---|---|
 | **column headers** | a header row naming Date + times **and** the guard | that row |
 | **personnel report** | `Personnel Name` / `DTR Summary Report`, `Time In 1..3` | the row |
-| **per-guard blocks** | `ACTUAL TIME LOGS`, `NAME:`, `SECURITY GUARD:` above each small table | the text above, or a bare number past the table |
+| **per-guard blocks** | `ACTUAL TIME LOGS`, `NAME:`, `SECURITY GUARD:` above each small table | the text above, a bare number past the table, or the sheet's own tab |
 | **day-number blocks** | `INNITIAL IN`, `L.B OUT`, `C.B OUT`, dates as 1–31 | name + month/year above |
 | **headerless columns** | name · date · weekday · six punches, no header at all | column A |
 | **biometric export** | repeated `Time In` / `Time Out` pairs, `Enroll No` | the row |
@@ -266,6 +266,36 @@ Every sheet is classified before it's read, and the panel logs what it decided
 
 A sheet of `SCHEDULE_START_DATE` / `ACTUAL SCHEDULE OF GUARDS` is recognised as
 **planned shifts, not punches**, and refused rather than imported.
+
+#### One sheet per guard
+
+Some clients send a workbook with **a sheet per guard**, the tab named after
+them (`ZenHours <store> DEC 1-15`). Three things about that shape need saying,
+because each of them silently loses rows:
+
+* **Nothing labels the date column.** That header cell is spent on
+  `POSITION: HOUSEKEEPING` instead, so the dates sit under no header at all.
+  The column is found by what is in it (see below), and one dated row is
+  enough — a guard who started mid-cutoff has only that.
+* **The `NAME:` line sits *below* the header row**, not above it like the
+  other block layouts.
+* **Both breaks are printed as a repeated `BREAK OUT` / `BREAK IN` pair**, so
+  four columns answer to two names. Read by name, each pair collapses onto one
+  column and the lunch punches disappear. They are read positionally instead,
+  the same way biometric exports are.
+
+**When the tab and the `NAME:` line disagree, the tab wins, and the panel says
+so.** That `NAME:` cell is copied along with the template and is the one people
+forget to change. A real file arrived with a sheet tabbed `MAPILISAN, JEROME`
+but headed `NAME: QUIBIN, REYNALYN` — and Quibin had a sheet of their own.
+Believing the header filed one guard's fortnight under their colleague and
+merged the two sets of days. The clash is reported either way, because one of
+the two labels is definitely wrong:
+
+```
+! Sheet "MAPILISAN, JEROME" is headed "NAME: QUIBIN, REYNALYN" - the two
+  disagree, so the sheet name was used. Check which guard these days belong to.
+```
 
 #### Access IDs with nothing labelling them
 
@@ -484,8 +514,9 @@ sample row's HTML — which is what I need to adjust the column mapping.
 
 `test/make-fixtures.py` regenerates the sample workbooks under `test/fixtures/`.
 They mirror the *shape* of real client DTRs — schedule above time logs, letter-
-per-cell day-offs, night shifts, a mistyped punch, unlabelled access IDs — with
-invented names, so the layouts stay covered without client data in the repo:
+per-cell day-offs, night shifts, a mistyped punch, unlabelled access IDs, a
+sheet per guard with a mislabelled header — with invented names, so the layouts
+stay covered without client data in the repo:
 
 ```bash
 python test/make-fixtures.py
@@ -501,7 +532,10 @@ node test/read-workbooks.test.js
 
 It loads the shipped userscript and the same SheetJS build the browser uses
 (fetched once into the git-ignored `test/vendor/`), so what is tested is the
-reader that ships, not a stand-in.
+reader that ships, not a stand-in. The last check is a source-level one: no two
+functions may share a name. Declarations hoist, so a duplicate quietly replaces
+the first, `node --check` sees nothing wrong, and the panel dies on load with no
+error — which is exactly how it shipped broken once.
 
 `test/` holds a mock of the timelogs page that mirrors the real one (blank
 `--:--` grid, Edit → six inputs prefilled to `MM/DD/YYYY 12:00 AM`, Save/Cancel).

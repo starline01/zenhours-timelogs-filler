@@ -62,12 +62,59 @@ check('semicolon still works', api.parseTime('22;20'), { h: 22, m: 20, plus: 0 }
 check('text is still refused', api.parseTime('DAYOFF'), null);
 check('so is a nonsense time', api.parseTime('99"99'), null);
 
+// ── One sheet per guard ────────────────────────────────────────────
+// A sheet per guard, named by its tab. Nothing labels the date column, the
+// NAME line sits below the header, and both breaks share one pair of names.
+console.log('\n== One sheet per guard ==');
+const perGuard = api.buildRoster(sheetsOf(fixture('per-guard-sheets.xlsx')), 'TEST DEC 1-15, 2026.xlsx');
+const pg = (n) => perGuard.employees.find((e) => (e.name || '').indexOf(n) === 0);
+const pgDay = (emp, d) => emp.rows.find((r) => r.date === d);
+
+check('every sheet becomes a guard', perGuard.employees.length, 3);
+check('named by the tab, not the row below', !!pg('ALPHA'), true);
+
+// The date column header cell holds "POSITION: ...", so the column has to be
+// found by what is in it.
+check('days are read though no header names the date', pg('ALPHA').rows.length, 3);
+check('and carry the right date', pgDay(pg('ALPHA'), '2026-12-01').date, '2026-12-01');
+check('with the punches in place', row(pgDay(pg('ALPHA'), '2026-12-01')), '13:03 -- -- -- -- 23:00');
+
+// Four columns, two names: BREAK OUT / BREAK IN twice over.
+check('a repeated break pair keeps all four columns',
+    row(pgDay(pg('BRAVO'), '2026-12-01')), '09:20 12:15 12:45 17:20 17:50 21:30');
+
+check('a day with nothing on it is rest', pgDay(pg('ALPHA'), '2026-12-02').rest, true);
+check('a finish after midnight still rolls',
+    row(pgDay(pg('ALPHA'), '2026-12-03')), '20:30 -- -- -- -- 06:02+1');
+
+// The third sheet is headed with a colleague's name. Believing it would file
+// these days under BRAVO-style company and merge two guards into one.
+check('a sheet headed with the wrong name is reported',
+    perGuard.warnings.some((w) => w.indexOf('CHARLIE, GUARD THREE') >= 0 && w.indexOf('DELTA, GUARD FOUR') >= 0), true);
+check('the tab name wins', !!pg('CHARLIE'), true);
+check('the name on the row below does not become a guard', pg('DELTA'), undefined);
+check('and the days stay with the sheet they came from',
+    row(pgDay(pg('CHARLIE'), '2026-12-01')), '05:46 -- -- -- -- 15:01');
+
 // ── The other layouts still read ─────────────────────────────────────────
 console.log('\n== Other layouts are unaffected ==');
 const stacked = api.buildRoster(sheetsOf(fixture('stacked-with-schedule.xlsx')), 'stacked-with-schedule.xlsx');
 check('punches win over a schedule banner', stacked.totalRows > 0, true);
 const matrix = api.buildRoster(sheetsOf(fixture('roster-matrix.xlsx')), 'roster-matrix.xlsx');
 check('day-across roster grid still reads', matrix.employees.length > 0, true);
+
+// ── No two functions share a name ───────────────────────────────────
+// Declarations hoist, so a second function of the same name quietly replaces
+// the first. `node --check` sees nothing wrong and the panel dies on load with
+// no error. That shipped once already, when a new helper was given a name the
+// event-log parser had taken.
+console.log('\n== No two functions share a name ==');
+const source = require('fs').readFileSync(
+    require('path').join(__dirname, '..', 'zenhours-dtr-filler.user.js'), 'utf8');
+const declared = (source.match(/^ {4}(?:async )?function [A-Za-z_$][\w$]*/gm) || [])
+    .map((m) => m.replace(/^ {4}(?:async )?function /, ''));
+const dupes = declared.filter((n, i) => declared.indexOf(n) !== i);
+check(`${declared.length} functions, none declared twice`, dupes, []);
 
 console.log(`\n${pass} passed, ${fail} failed\n`);
 process.exit(fail ? 1 : 0);
