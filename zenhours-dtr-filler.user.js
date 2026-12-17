@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Zenhours DTR Filler
 // @namespace    starlinesecuritygroup.com
-// @version      1.18.0
+// @version      1.18.1
 // @description  Paste or upload a DTR and auto-fill the Zenhours timelogs table, saving each row as it goes.
 // @author       Starline Security Group
 // @match        *://*.zenoras.com/*
@@ -110,6 +110,11 @@
 
     // ── Column vocabulary ────────────────────────────────────────────────
     // Canonical column keys, in the table's left-to-right order.
+    // Shown in the panel header so a PC running an old copy is obvious at a
+    // glance. @grant none means GM_info is out of reach, so release.ps1 keeps
+    // this in step with the @version line above and refuses to push if it drifts.
+    const VERSION = '1.18.1';
+
     const COLUMNS = ['time_in', 'lunch_out', 'lunch_in', 'break_out', 'break_in', 'time_out'];
 
     const COLUMN_LABELS = {
@@ -2732,7 +2737,8 @@
     #zdf-head { display: flex; align-items: center; gap: 8px; padding: 10px 12px 8px;
         background: #1f2430; color: #e8e8e8; cursor: move; user-select: none;
         border-bottom: 1px solid #39404f; flex: 0 0 auto; }
-    #zdf-head b { flex: 1; font-size: 12px; font-weight: bold; }
+    #zdf-head b { font-size: 12px; font-weight: bold; }
+    #zdf-ver { flex: 1; font-size: 10px; color: #8a93a6; letter-spacing: .02em; }
     #zdf-head button { background: transparent; border: 1px solid #39404f; color: #e8e8e8;
         width: 22px; height: 22px; border-radius: 4px; cursor: pointer; font-size: 13px; line-height: 1; }
     #zdf-head button:hover { background: #2a3140; }
@@ -2825,7 +2831,7 @@
         panel.id = 'zdf-panel';
         panel.innerHTML = `
             <div id="zdf-head">
-                <b>Zenhours DTR Filler</b>
+                <b>Zenhours DTR Filler</b><span id="zdf-ver">v${VERSION}</span>
                 <button id="zdf-min" title="Collapse">–</button>
                 <button id="zdf-close" title="Hide (Ctrl+Shift+D)">×</button>
             </div>

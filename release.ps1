@@ -44,6 +44,15 @@ Write-Host "Version $current -> $Version" -ForegroundColor Cyan
 
 $updated = $content -replace '(?m)^(//\s*@version\s+)\S+\s*$', ('${1}' + $Version)
 
+# The panel prints its own version so an out-of-date PC is obvious on sight.
+# @grant none puts GM_info out of reach, so the number is a constant in the
+# script and has to be bumped with it - a stale one is worse than none at all.
+if ($updated -notmatch "(?m)^\s*const VERSION = '(\S+)';") { throw "No 'const VERSION' line found in the userscript." }
+$updated = $updated -replace "(?m)^(\s*const VERSION = ')\S+(';)", ('${1}' + $Version + '${2}')
+if ($updated -notmatch [regex]::Escape("const VERSION = '" + $Version + "';")) {
+    throw "Could not set the VERSION constant to $Version - nothing written."
+}
+
 # Guard against a mangled read reaching anyone's browser. UTF-8 decoded as
 # Windows-1252 always produces U+00C2 or U+00C3 followed by another high byte.
 # Built from character codes so this file stays ASCII (see the note above).
@@ -66,6 +75,17 @@ if ($node) {
     }
     Write-Host "Syntax OK" -ForegroundColor Green
 }
+
+# Last word: the header the browser updates on and the number the panel shows
+# must agree, or a PC will claim a version it is not running.
+$check = [System.IO.File]::ReadAllText($file, [System.Text.Encoding]::UTF8)
+$tagged = ([regex]'(?m)^//\s*@version\s+(\S+)\s*$').Match($check).Groups[1].Value
+$shown  = ([regex]"(?m)^\s*const VERSION = '(\S+)';").Match($check).Groups[1].Value
+if ($tagged -ne $shown) {
+    [System.IO.File]::WriteAllText($file, $content, $utf8NoBom)
+    throw "@version is $tagged but the panel would show $shown - version reverted, nothing pushed."
+}
+Write-Host "Version header and panel agree: $tagged" -ForegroundColor Green
 
 git add -A
 if ($?) {
